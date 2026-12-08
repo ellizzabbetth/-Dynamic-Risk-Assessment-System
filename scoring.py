@@ -14,9 +14,9 @@ import json
 with open('config.json','r') as f:
     config = json.load(f) 
 
-dataset_csv_path = os.path.join(config['output_folder_path']) 
-test_data_path = os.path.join(config['test_data_path']) 
-
+test_data_path = config["test_data_path"]
+model_path = config["output_model_path"]
+output_score_path = config["output_model_path"]
 
 ################# Function for model scoring
 def score_model(model, dataframe, score_path=None):
@@ -27,3 +27,19 @@ def score_model(model, dataframe, score_path=None):
     # Write latestscore.txt only when score_path is supplied; API and drift checks
     # must not overwrite the deployed baseline score.
 
+
+
+
+
+    X_test = dataframe.drop(columns=["corporation", "exited"])
+    y_test = dataframe["exited"]
+
+    y_pred = model.predict(X_test)
+    f1 = metrics.f1_score(y_test.values, y_pred)
+
+    if score_path:
+        os.makedirs(score_path, exist_ok=True)
+        with open(os.path.join(score_path, "latestscore.txt"), "w") as f:
+            f.write(str(f1))
+
+    return f1

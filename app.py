@@ -1,50 +1,80 @@
-from flask import Flask, session, jsonify, request
-import pandas as pd
-import numpy as np
-import pickle
+"""Flask API exposing prediction, scoring, summary stats and diagnostics.
+
+Run from the repository root: python app.py
+"""
 import json
 import os
+import pickle
 
+import pandas as pd
+from flask import Flask, jsonify, request
 
+import diagnostics
+import scoring
 
-###################### Set up variables for use in our script
 app = Flask(__name__)
 app.secret_key = '1652d576-484a-49fd-913a-6879acfa6ba4'
 
-with open('config.json','r') as f:
-    config = json.load(f) 
+with open('config.json', 'r') as f:
+    config = json.load(f)
 
-dataset_csv_path = os.path.join(config['output_folder_path']) 
+test_data_path = os.path.join(config['test_data_path'])
+prod_deployment_path = os.path.join(config['prod_deployment_path'])
 
-prediction_model = None
+
+@app.route('/')
+def index():
+    return 'ML model API is running\n'
 
 
-####################### Prediction Endpoint
-@app.route("/prediction", methods=['POST','OPTIONS'])
-def predict():        
-    # Load the dataset at the location supplied in the request into a DataFrame,
-    # then pass it to the Step 3 model_predictions function (deployed model).
-    return # Add return value for prediction outputs
+# Prediction endpoint: POST {"filepath": "<path to csv>"}
+@app.route('/prediction', methods=['POST', 'OPTIONS'])
+def predict():
+    body = request.get_json(silent=True) or {}
+    filepath = body.get('filepath') or request.form.get('filepath')
+    if not filepath:
+        return jsonify({'error': 'filepath is required'}), 400
+    if not os.path.exists(filepath):
+        return jsonify({'error': f'file not found: {filepath}'}), 404
 
-####################### Scoring Endpoint
-@app.route("/scoring", methods=['GET','OPTIONS'])
+    df = pd.read_csv(filepath)
+    preds = diagnostics.model_predictions(df)
+    return jsonify(preds)
+
+
+# Scoring endpoint: runs scoring.py and returns the F1 score
+@app.route('/scoring', methods=['GET', 'OPTIONS'])
 def scoring_endpoint():
-    # Score the deployed model on test_data_path/testdata.csv using score_model.
-    # Do not overwrite the deployed baseline score.
-    return # Add return value (a single F1 score number)
+    # Score the deployed model on the test data. No score_path is passed,
+    # so the baseline latestscore.txt is not overwritten.
+    with open(os.path.join(prod_deployment_path, 'trainedmodel.pkl'), 'rb') as f:
+        model = pickle.load(f)
+    test_df = pd.read_csv(os.path.join(test_data_path, 'testdata.csv'))
+    f1 = scoring.score_model(model, test_df)
+    return jsonify(float(f1))
 
-####################### Summary Statistics Endpoint
-@app.route("/summarystats", methods=['GET','OPTIONS'])
-def summarystats_endpoint():
-    # Return means, medians, and standard deviations for numeric columns.
-    return # Return a list of all calculated summary statistics
 
-####################### Diagnostics Endpoint
-@app.route("/diagnostics", methods=['GET','OPTIONS'])
+# Summary statistics endpoint
+@app.route('/summarystats', methods=['GET', 'OPTIONS'])
+def stats_endpoint():
+    return jsonify(diagnostics.dataframe_summary())
+
+
+# Diagnostics endpoint: timing, missing data, dependency versions
+@app.route('/diagnostics', methods=['GET', 'OPTIONS'])
 def diagnostics_endpoint():
-    # Return ingestion/training timings, missing-value percentages for all columns,
-    # and the dependency version table. Do not replace the deployed model.
-    return # Add return value for all diagnostics
+    timing = diagnostics.execution_time()
+    missing = diagnostics.missing_percentage()
+    packages = diagnostics.outdated_packages_list()
+    return jsonify({
+        'execution_time': {
+            'ingestion_seconds': timing[0],
+            'training_seconds': timing[1],
+        },
+        'missing_data_percentage': missing,
+        'dependencies': packages,
+    })
 
-if __name__ == "__main__":    
-    app.run(host='0.0.0.0', port=8000, debug=True, threaded=True)
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=8000, debug=False, threaded=True)

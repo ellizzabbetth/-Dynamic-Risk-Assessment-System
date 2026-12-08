@@ -18,15 +18,26 @@ model_path = os.path.join(config['output_model_path'])
 
 ################# Function for training the model
 def train_model():
-    
+    data_file = os.path.join(dataset_csv_path, "finaldata.csv")
+    df = pd.read_csv(data_file)
+
+    X = df.drop(columns=["corporation", "exited"])
+    y = df["exited"]
     # use this logistic regression for training
-    LogisticRegression(C=1.0, class_weight=None, dual=False, fit_intercept=True,
+    model = LogisticRegression(C=1.0, class_weight=None, dual=False, fit_intercept=True,
                        intercept_scaling=1, l1_ratio=None, max_iter=100,
                        n_jobs=None, penalty='l2', random_state=0, 
                        solver='liblinear', tol=0.0001, verbose=0, 
                        warm_start=False)
     
     # Fit the logistic regression to your data
-    
+    model.fit(X, y) 
     # Write the trained model to your workspace in a file called trainedmodel.pkl
-
+    pickle.dump(
+        model,
+        open(
+            os.path.join(
+                model_path ,
+                'trainedmodel.pkl'),
+            'wb'))
+    return model
